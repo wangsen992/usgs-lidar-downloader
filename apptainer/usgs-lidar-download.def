@@ -1,0 +1,27 @@
+Bootstrap: docker
+From: python:3.11-slim
+
+%labels
+    Author Sen Wang / Jarvis
+    Description USGS lidar download CLI packaged for Apptainer
+
+%files
+    src/download.py /opt/usgs-lidar-download/src/download.py
+    src/cli.py /opt/usgs-lidar-download/src/cli.py
+
+%environment
+    export LC_ALL=C.UTF-8
+    export LANG=C.UTF-8
+    export PYTHONUNBUFFERED=1
+    export APP_HOME=/opt/usgs-lidar-download
+
+%runscript
+    cd /workspace
+    export PYTHONPATH=/opt/usgs-lidar-download/src${PYTHONPATH:+:$PYTHONPATH}
+    exec python3 /opt/usgs-lidar-download/src/cli.py "$@"
+
+%help
+    This container runs the standalone USGS lidar download CLI.
+
+    Example:
+      apptainer run usgs-lidar-download.sif --bbox -105.3 39.9 -105.2 40.0 --dry-run
