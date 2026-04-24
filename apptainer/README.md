@@ -16,6 +16,16 @@ cd apptainer
 ./run.sh --bbox -105.3 39.9 -105.2 40.0 --download --outdir /workspace/downloads
 ```
 
+Typical HPC pattern:
+
+```bash
+# build once
+./build.sh
+
+# then run against project or scratch storage
+./run.sh --bbox -86.94 40.415 -86.905 40.435 --download --outdir /workspace/downloads
+```
+
 On Linux, the default image path is:
 
 ```text
@@ -44,4 +54,5 @@ APPTAINER_BIN=/full/path/to/apptainer ./build.sh
 ## Notes
 - The container executes `/opt/usgs-lidar-download/src/cli.py`.
 - The repo root is bind-mounted to `/workspace`, so downloads can be written to `/workspace/downloads`.
+- On HPC, set `IMAGE` if you want the SIF somewhere other than the default path.
 - The packaging is designed for normal Linux/HPC Apptainer first, with Darwin/Lima as a local-development fallback.

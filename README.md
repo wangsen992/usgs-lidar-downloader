@@ -1,4 +1,4 @@
-# usgs-lidar-download
+# usgs-lidar-downloader
 
 Clean standalone repo for discovering and downloading USGS 3DEP lidar point-cloud tiles (`.laz`) from The National Map.
 
@@ -51,6 +51,20 @@ cd apptainer
 
 The Apptainer runner binds the repo root into the container at `/workspace`.
 
+### HPC quick start
+
+On a Linux HPC system with Apptainer installed:
+
+```bash
+git clone https://github.com/wangsen992/usgs-lidar-downloader.git
+cd usgs-lidar-downloader/apptainer
+./build.sh
+./run.sh --bbox -86.94 40.415 -86.905 40.435 --dry-run
+./run.sh --bbox -86.94 40.415 -86.905 40.435 --download --outdir /workspace/downloads
+```
+
+If your cluster prefers batch jobs, run the same commands inside your scheduler submission script.
+
 ## Output layout
 
 Downloaded files are written as:
@@ -74,7 +88,7 @@ For some projects, TNM normalizes names in a way that hides QL distinctions.
 ## Repo layout
 
 ```text
-usgs-lidar-download/
+usgs-lidar-downloader/
 ├── .gitignore
 ├── LICENSE
 ├── README.md
@@ -115,4 +129,5 @@ pytest -q
 
 - No authentication is required for TNM API access.
 - Large bounding boxes can return many tiles and consume significant disk space.
+- On HPC systems, prefer writing outputs to project/scratch storage rather than small home quotas.
 - LAZ decompression/visualization is intentionally out of scope for this repo.
