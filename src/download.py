@@ -19,6 +19,10 @@ from pathlib import Path
 
 API_BASE = "https://tnmaccess.nationalmap.gov/api/v1/products"
 PAGE_SIZE = 5000  # max allowed by API
+DEFAULT_TIMEOUT = 60
+DEFAULT_RETRIES = 3
+DEFAULT_RETRY_DELAY = 1.0
+MAX_RETRY_DELAY = 32.0
 
 
 def parse_args() -> argparse.Namespace:
@@ -75,11 +79,59 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Print what would be downloaded without writing files.",
     )
+    parser.add_argument(
+        "--retries",
+        type=int,
+        default=DEFAULT_RETRIES,
+        dest="retries",
+        help=f"Number of retries for failed API requests (default {DEFAULT_RETRIES}).",
+    )
+    parser.add_argument(
+        "--retry-delay",
+        type=float,
+        default=DEFAULT_RETRY_DELAY,
+        dest="retry_delay",
+        help=f"Initial delay between retries in seconds (default {DEFAULT_RETRY_DELAY}). Uses exponential backoff.",
+    )
+    parser.add_argument(
+        "--api-timeout",
+        type=int,
+        default=DEFAULT_TIMEOUT,
+        dest="api_timeout",
+        help=f"Timeout for API requests in seconds (default {DEFAULT_TIMEOUT}).",
+    )
     return parser.parse_args()
 
 
-def fetch_products(minx: float, miny: float, maxx: float, maxy: float, max_per_page: int = PAGE_SIZE, offset: int = 0) -> dict:
-    """Fetch one page of products from TNM Access API."""
+def validate_json_response(resp: urllib.request.HTTPResponse, url: str) -> dict | None:
+    """Validate that response is valid JSON, not an error page."""
+    content_type = resp.headers.get("Content-Type", "").lower()
+
+    if "application/json" not in content_type:
+        raw = resp.read(200).decode("utf-8", errors="replace")
+        print(
+            f"[ERROR] Expected JSON but got Content-Type: {content_type}\n"
+            f"  URL: {url}\n"
+            f"  Response preview: {raw[:200]}",
+            file=sys.stderr,
+        )
+        return None
+
+    return json.load(resp)
+
+
+def fetch_products_with_retry(
+    minx: float,
+    miny: float,
+    maxx: float,
+    maxy: float,
+    max_per_page: int = PAGE_SIZE,
+    offset: int = 0,
+    retries: int = DEFAULT_RETRIES,
+    retry_delay: float = DEFAULT_RETRY_DELAY,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> dict | None:
+    """Fetch one page of products from TNM Access API with retry logic."""
     params = {
         "datasets": "Lidar Point Cloud (LPC)",
         "bbox": f"{minx},{miny},{maxx},{maxy}",
@@ -87,21 +139,80 @@ def fetch_products(minx: float, miny: float, maxx: float, maxy: float, max_per_p
         "offset": offset,
     }
     url = f"{API_BASE}?{urllib.parse.urlencode(params)}"
-    try:
-        with urllib.request.urlopen(url, timeout=60) as resp:
-            return json.load(resp)
-    except Exception as exc:  # pragma: no cover - CLI exit path
-        print(f"[ERROR] API request failed (offset={offset}): {exc}", file=sys.stderr)
+
+    last_exc = None
+    current_delay = retry_delay
+
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as resp:
+                data = validate_json_response(resp, url)
+                if data is not None:
+                    if attempt > 0:
+                        print(
+                            f"[RETRY OK] API request succeeded on attempt {attempt + 1}",
+                            file=sys.stderr,
+                        )
+                    return data
+                raise ValueError("Invalid JSON response")
+
+        except (urllib.error.HTTPError, urllib.error.URLError, json.JSONDecodeError, ValueError) as exc:
+            last_exc = exc
+            if attempt < retries:
+                print(
+                    f"[RETRY {attempt + 1}/{retries}] API request failed: {exc}\n"
+                    f"  Waiting {current_delay:.1f}s before retry...",
+                    file=sys.stderr,
+                )
+                time.sleep(current_delay)
+                current_delay = min(current_delay * 2, MAX_RETRY_DELAY)
+            else:
+                print(
+                    f"[ERROR] API request failed after {retries + 1} attempts: {exc}",
+                    file=sys.stderr,
+                )
+
+    print(f"[ERROR] API request failed (offset={offset}): {last_exc}", file=sys.stderr)
+    return None
+
+
+def fetch_products(
+    minx: float,
+    miny: float,
+    maxx: float,
+    maxy: float,
+    max_per_page: int = PAGE_SIZE,
+    offset: int = 0,
+    retries: int = DEFAULT_RETRIES,
+    retry_delay: float = DEFAULT_RETRY_DELAY,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> dict:
+    """Fetch one page of products from TNM Access API."""
+    result = fetch_products_with_retry(
+        minx, miny, maxx, maxy, max_per_page, offset,
+        retries, retry_delay, timeout
+    )
+    if result is None:
         sys.exit(1)
+    return result
 
 
-def collect_all_products(minx: float, miny: float, maxx: float, maxy: float, max_per_page: int = PAGE_SIZE) -> list[dict]:
+def collect_all_products(
+    minx: float,
+    miny: float,
+    maxx: float,
+    maxy: float,
+    max_per_page: int = PAGE_SIZE,
+    retries: int = DEFAULT_RETRIES,
+    retry_delay: float = DEFAULT_RETRY_DELAY,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> list[dict]:
     """Paginate through all matching products and return a flat list."""
     all_items: list[dict] = []
     offset = 0
 
     while True:
-        data = fetch_products(minx, miny, maxx, maxy, max_per_page, offset)
+        data = fetch_products(minx, miny, maxx, maxy, max_per_page, offset, retries, retry_delay, timeout)
         items = data.get("items", [])
         all_items.extend(items)
 
@@ -197,8 +308,16 @@ def derive_output_path(tile: dict, outdir: str | os.PathLike[str]) -> Path:
     return Path(outdir) / project / filename
 
 
-def download_tile(tile: dict, outdir: str | os.PathLike[str], delay: float = 0.5, dry_run: bool = False) -> bool:
-    """Download (or log) a single LAZ tile."""
+def download_tile(
+    tile: dict,
+    outdir: str | os.PathLike[str],
+    delay: float = 0.5,
+    dry_run: bool = False,
+    retries: int = DEFAULT_RETRIES,
+    retry_delay: float = DEFAULT_RETRY_DELAY,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> bool:
+    """Download (or log) a single LAZ tile with retry logic."""
     url = tile.get("downloadLazURL") or tile.get("downloadURL")
     title = tile.get("title", "unknown")
 
@@ -217,14 +336,31 @@ def download_tile(tile: dict, outdir: str | os.PathLike[str], delay: float = 0.5
         print(f"[EXISTS] {filepath}  — skipping")
         return True
 
-    try:
-        print(f"[DOWNLOAD] {url}\n  → {filepath}")
-        urllib.request.urlretrieve(url, filepath)
-        time.sleep(delay)
-        return True
-    except Exception as exc:
-        print(f"[ERROR] Download failed for {title}: {exc}", file=sys.stderr)
-        return False
+    last_exc = None
+    current_delay = retry_delay
+
+    for attempt in range(retries + 1):
+        try:
+            if attempt > 0:
+                print(
+                    f"[RETRY {attempt}/{retries}] Retrying download: {title}",
+                    file=sys.stderr,
+                )
+                time.sleep(current_delay)
+                current_delay = min(current_delay * 2, MAX_RETRY_DELAY)
+
+            print(f"[DOWNLOAD] {url}\n  → {filepath}")
+            urllib.request.urlretrieve(url, filepath)
+            time.sleep(delay)
+            return True
+
+        except Exception as exc:
+            last_exc = exc
+            if filepath.exists():
+                filepath.unlink()
+
+    print(f"[ERROR] Download failed for {title} after {retries + 1} attempts: {last_exc}", file=sys.stderr)
+    return False
 
 
 def main() -> None:
@@ -235,8 +371,18 @@ def main() -> None:
         f"Querying TNM Access API for lidar tiles in bbox {minx},{miny},{maxx},{maxy} ...",
         file=sys.stderr,
     )
+    if args.retries > 0:
+        print(
+            f"  (with {args.retries} retries, {args.retry_delay}s initial delay, {args.api_timeout}s timeout)",
+            file=sys.stderr,
+        )
 
-    tiles = collect_all_products(minx, miny, maxx, maxy, args.max_per_page)
+    tiles = collect_all_products(
+        minx, miny, maxx, maxy, args.max_per_page,
+        retries=args.retries,
+        retry_delay=args.retry_delay,
+        timeout=args.api_timeout,
+    )
     print(f"\nTotal tiles returned: {len(tiles)}", file=sys.stderr)
 
     tiles = filter_tiles(tiles, quality_level=args.ql, skip_missing=args.skip_missing)
@@ -268,7 +414,12 @@ def main() -> None:
         if not url and args.skip_missing:
             skipped += 1
             continue
-        ok = download_tile(tile, args.outdir, args.delay, args.dry_run)
+        ok = download_tile(
+            tile, args.outdir, args.delay, args.dry_run,
+            retries=args.retries,
+            retry_delay=args.retry_delay,
+            timeout=args.api_timeout,
+        )
         if ok:
             success += 1
         else:
