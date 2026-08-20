@@ -21,7 +21,8 @@ classifiers = [
 
 [project.scripts]
 usgs-lidar-downloader = "cli:main"
+usgs-lidar-downloader-3dep = "download_3dep:main"
 
 [tool.setuptools]
-py-modules = ["download", "cli"]
+py-modules = ["download", "download_3dep", "cli"]
 package-dir = {"" = "src"}

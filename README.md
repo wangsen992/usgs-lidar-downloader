@@ -8,19 +8,25 @@ It does **not** include viewer, repair, or Potree conversion code.
 ## Features
 
 - Query the USGS TNM Access API by bounding box
-- Paginate through all matching lidar products
+- Alternative 3DEP Elevation Index workflow via `src/download_3dep.py`
+- Paginate through all matching lidar products/workunits
 - Summarize results by project
 - Optionally dry-run downloads
 - Download LAZ tiles into per-project directories
-- Optional lightweight heuristic filtering by quality level (`--ql`)
+- Optional quality-level filtering (`--ql`)
 - Optional Apptainer packaging for portable execution
 
 ## Data source
 
-Primary API used:
+Primary API used by `src/download.py`:
 - TNM Access API: `https://tnmaccess.nationalmap.gov/api/v1/products`
 
-Dataset filter used by this tool:
+Alternative API used by `src/download_3dep.py`:
+- 3DEP Elevation Index layer 8: `https://index.nationalmap.gov/arcgis/rest/services/3DEPElevationIndex/MapServer/8/query`
+- For each intersecting workunit, the script reads `{lpc_link}/0_file_download_links.txt`
+- It then reads each tile's FGDC XML metadata bbox and keeps only LAZ/LAS files intersecting the requested lon/lat bbox
+
+Dataset filter used by the TNM tool:
 - `datasets=Lidar Point Cloud (LPC)`
 
 ## Quick start
@@ -33,11 +39,20 @@ python3 src/download.py --bbox -105.3 39.9 -105.2 40.0 --dry-run
 python3 src/download.py --bbox -105.3 39.9 -105.2 40.0 --outdir ./downloads --download
 ```
 
+3DEP Elevation Index fallback with the same core interface:
+
+```bash
+python3 src/download_3dep.py --bbox -86.94 40.415 -86.905 40.435
+python3 src/download_3dep.py --bbox -86.94 40.415 -86.905 40.435 --dry-run
+python3 src/download_3dep.py --bbox -86.94 40.415 -86.905 40.435 --outdir ./downloads --download
+```
+
 ### Installed CLI
 
 ```bash
 pip install .
 usgs-lidar-downloader --bbox -105.3 39.9 -105.2 40.0 --dry-run
+usgs-lidar-downloader-3dep --bbox -86.94 40.415 -86.905 40.435 --dry-run
 ```
 
 ### Apptainer
@@ -100,16 +115,19 @@ usgs-lidar-downloader/
 │   └── run.sh
 ├── src/
 │   ├── cli.py
-│   └── download.py
+│   ├── download.py
+│   └── download_3dep.py
 └── tests/
     ├── test_cli_smoke.py
+    ├── test_download_3dep.py
     └── test_discovery.py
 ```
 
 ## Testing
 
 This repo includes:
-- `tests/test_cli_smoke.py` — local logic/unit-ish checks, no network required
+- `tests/test_cli_smoke.py` — local TNM helper checks, no network required
+- `tests/test_download_3dep.py` — local 3DEP helper checks, no network required
 - `tests/test_discovery.py` — live TNM API smoke test
 
 Run:
