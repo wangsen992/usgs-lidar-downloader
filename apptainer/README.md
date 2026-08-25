@@ -52,7 +52,7 @@ APPTAINER_BIN=/full/path/to/apptainer ./build.sh
 ```
 
 ## Notes
-- The container executes `/opt/usgs-lidar-download/src/cli.py`.
+- The container executes `python3 -m usgs_lidar_downloader.cli` from the packaged source tree.
 - The repo root is bind-mounted to `/workspace`, so downloads can be written to `/workspace/downloads`.
 - On HPC, set `IMAGE` if you want the SIF somewhere other than the default path.
 - The packaging is designed for normal Linux/HPC Apptainer first, with Darwin/Lima as a local-development fallback.

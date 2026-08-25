@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "usgs-lidar-downloader"
-version = "0.1.0"
+version = "0.1.1"
 description = "Discover and download USGS 3DEP lidar LAZ tiles from The National Map"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,9 +20,11 @@ classifiers = [
 ]
 
 [project.scripts]
-usgs-lidar-downloader = "cli:main"
-usgs-lidar-downloader-3dep = "download_3dep:main"
+usgs-lidar-downloader = "usgs_lidar_downloader.cli:main"
+usgs-lidar-downloader-3dep = "usgs_lidar_downloader.download_3dep:main"
 
 [tool.setuptools]
-py-modules = ["download", "download_3dep", "cli"]
 package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

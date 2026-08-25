@@ -6,8 +6,7 @@ From: python:3.11-slim
     Description USGS lidar download CLI packaged for Apptainer
 
 %files
-    src/download.py /opt/usgs-lidar-download/src/download.py
-    src/cli.py /opt/usgs-lidar-download/src/cli.py
+    src/usgs_lidar_downloader /opt/usgs-lidar-download/src/usgs_lidar_downloader
 
 %environment
     export LC_ALL=C.UTF-8
@@ -18,7 +17,7 @@ From: python:3.11-slim
 %runscript
     cd /workspace
     export PYTHONPATH=/opt/usgs-lidar-download/src${PYTHONPATH:+:$PYTHONPATH}
-    exec python3 /opt/usgs-lidar-download/src/cli.py "$@"
+    exec python3 -m usgs_lidar_downloader.cli "$@"
 
 %help
     This container runs the standalone USGS lidar download CLI.

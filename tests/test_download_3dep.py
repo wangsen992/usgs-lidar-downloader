@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-import download_3dep
+from usgs_lidar_downloader import download_3dep
 
 
 def test_metadata_url_from_laz_url() -> None:
@@ -43,3 +43,11 @@ def test_derive_output_path() -> None:
     }
     path = download_3dep.derive_output_path(tile, "./downloads")
     assert str(path).endswith("downloads/Example_Workunit/tile.laz")
+
+
+if __name__ == "__main__":
+    test_metadata_url_from_laz_url()
+    test_parse_fgdc_bbox()
+    test_bboxes_intersect()
+    test_derive_output_path()
+    print("All 3DEP helper smoke tests passed.")
